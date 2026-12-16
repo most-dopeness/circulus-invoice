@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Circulus Invoice: get paid in Pi with a link or QR code</title>
   <meta name="description" content="Create a payment link or QR code in seconds and get paid in Pi. Built for small sellers, freelancers and market stalls." />
-  <meta name="theme-color" content="#0E1A2B" />
+  <meta name="theme-color" content="#0B1626" />
   <link rel="icon" href="/assets/icon-192.png" />
   <link rel="apple-touch-icon" href="/assets/icon-192.png" />
   <meta property="og:title" content="Circulus Invoice" />
   <meta property="og:description" content="Get paid in Pi with a link or QR code." />
   <meta property="og:image" content="/assets/og.png" />
+  <link rel="preload" href="/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/styles.css" />
   <!-- Pi SDK: required for Pi sign-in and Pi payments -->
   <script src="https://sdk.minepi.com/pi-sdk.js"></script>
@@ -25,7 +27,7 @@
   </header>
 
   <main id="app" aria-live="polite">
-    <div class="loading">Loading…</div>
+    <div class="skel skel-ticket"></div>
   </main>
 
   <footer class="foot">
