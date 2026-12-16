@@ -1,0 +1,38 @@
+{
+  // Circulus Invoice on Cloudflare Workers.
+  // The "name" must match the Worker name you create in the Cloudflare dashboard.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "circulus-invoice",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/validation-key.txt"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // No database_id: Cloudflare creates the database on the first deploy.
+      "database_name": "circulus-invoice"
+    }
+  ],
+  "triggers": {
+    // Every 10 minutes, retry any seller payouts that failed.
+    "crons": ["*/10 * * * *"]
+  },
+  "vars": {
+    // "testnet" while you test with Test-Pi, "mainnet" for the real app.
+    "PI_NETWORK": "testnet",
+    // Circulus fee taken from each payment before the seller payout.
+    "FEE_PERCENT": "1",
+    "MIN_FEE": "0.01",
+    "APP_NAME": "Circulus Invoice"
+  }
+  // Secrets (set in the dashboard under Settings > Variables and Secrets, type "Secret"):
+  //   PI_API_KEY          the app's Server API Key from the Pi Developer Portal
+  //   APP_WALLET_SEED     the app wallet's private seed (starts with S), used only to pay sellers
+  //   PI_VALIDATION_KEY   the domain validation key from the Developer Portal
+}

@@ -1,0 +1,18 @@
+{
+  "name": "circulus-invoice",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Circulus Invoice: Pi payment links and QR codes for small sellers. A Circulus Labs app.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@stellar/stellar-base": "^14.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
