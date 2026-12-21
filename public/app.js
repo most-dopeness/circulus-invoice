@@ -5,20 +5,26 @@ const $app = document.getElementById('app');
 const $who = document.getElementById('who');
 const $toast = document.getElementById('toast');
 
+// In the hosted preview the router reads the #hash instead of the path.
+const PREVIEW = !!window.CIRCULUS_PREVIEW;
+
 const state = {
   config: null,
   user: null,          // { uid, username } once signed in
   accessToken: null,
   piReady: null,       // promise for Pi.init
+  demo: false,         // sample shop: no sign-in, nothing is saved or paid
 };
 
 // ---------------------------------------------------------------- utilities
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtPi = (a) => `${Number(a).toLocaleString('en-US', { maximumFractionDigits: 7 })} Pi`;
+const num = (a) => Number(a).toLocaleString('en-US', { maximumFractionDigits: 7 });
+const fmtPi = (a) => `${num(a)} Pi`;
 const fmtDate = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 const inPiBrowser = () => /PiBrowser/i.test(navigator.userAgent);
 const invoiceUrl = (id) => `${location.origin}/i/${id}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function toast(msg, kind = 'info') {
   $toast.textContent = msg;
@@ -29,6 +35,7 @@ function toast(msg, kind = 'info') {
 }
 
 async function api(path, { method = 'GET', body, auth = false } = {}) {
+  if (state.demo) return demoApi(path, { method, body });
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (auth && state.accessToken) headers.Authorization = `Bearer ${state.accessToken}`;
@@ -40,6 +47,59 @@ async function api(path, { method = 'GET', body, auth = false } = {}) {
     throw err;
   }
   return data;
+}
+
+// ---------------------------------------------------------------- sample shop (demo mode)
+// Lets anyone, including people outside the Pi Browser, try the whole flow with
+// made-up data. Nothing is sent to the server and no Pi moves.
+
+const DAY = 86_400_000;
+const demo = {
+  user: { uid: 'demo', username: 'sunrise_bakes' },
+  invoices: [
+    { id: 'Dm7SourDgh', kind: 'invoice', title: 'Sourdough loaf, large', note: 'Ready for pickup Saturday 9am', amount: '3.5', status: 'paid', createdAt: Date.now() - 0.3 * DAY, paidCount: 1 },
+    { id: 'DmC0ffee24', kind: 'link', title: 'Morning coffee', note: 'Thanks for stopping by!', amount: '1.2', status: 'open', createdAt: Date.now() - 9 * DAY, paidCount: 24 },
+    { id: 'DmCake0016', kind: 'invoice', title: 'Birthday cake, 16 slices', note: '50% now, the rest on pickup', amount: '18', status: 'open', createdAt: Date.now() - 1 * DAY, paidCount: 0 },
+    { id: 'DmCroiss06', kind: 'invoice', title: 'Croissant box (6)', note: '', amount: '4.8', status: 'paid', createdAt: Date.now() - 2 * DAY, paidCount: 1 },
+    { id: 'DmWorkshp1', kind: 'invoice', title: 'Bread workshop seat', note: 'Sunday 2pm, flour provided', amount: '12', status: 'cancelled', createdAt: Date.now() - 4 * DAY, paidCount: 0 },
+  ],
+  buyers: ['crumb_lover', 'pi_neighbor', 'maria.k', 'jt_runs', 'lena_v', 'oak_street'],
+};
+function demoPayments(inv) {
+  const n = Math.min(inv.paidCount, 6);
+  return Array.from({ length: n }, (_, i) => ({
+    buyer_username: demo.buyers[i % demo.buyers.length], amount: inv.amount, status: 'completed',
+    completed_at: Date.now() - (i + 1) * 0.37 * DAY, payout_status: 'sent',
+  }));
+}
+async function demoApi(path, { method, body }) {
+  await sleep(220); // feel like a real request
+  let m;
+  const find = (id) => demo.invoices.find((x) => x.id === id);
+  if (path === '/api/config') return { network: 'Pi Mainnet', sandbox: false, feePercent: '1', minFee: '0.01' };
+  if (path === '/api/invoices' && method === 'GET') {
+    const paid = demo.invoices.reduce((s, i) => s + Number(i.amount) * i.paidCount, 0);
+    return {
+      user: demo.user,
+      invoices: demo.invoices.map((i) => ({ ...i, seller: demo.user.username, paidTotal: String(Number(i.amount) * i.paidCount) })),
+      totals: { payments: demo.invoices.reduce((s, i) => s + i.paidCount, 0), gross: paid.toFixed(2), paidOut: (paid * 0.99).toFixed(2) },
+    };
+  }
+  if (path === '/api/invoices' && method === 'POST') {
+    const inv = { id: `Dm${Math.random().toString(36).slice(2, 10)}`, kind: body.kind, title: body.title || 'Untitled', note: body.note || '', amount: String(Number(body.amount) || 1), status: 'open', createdAt: Date.now(), paidCount: 0 };
+    demo.invoices.unshift(inv);
+    return { invoice: { ...inv, seller: demo.user.username } };
+  }
+  if ((m = path.match(/^\/api\/invoices\/(\w+)\/cancel$/))) { const i = find(m[1]); if (i) i.status = 'cancelled'; return { ok: true }; }
+  if ((m = path.match(/^\/api\/invoices\/(\w+)$/))) {
+    const i = find(m[1]); if (!i) throw new Error('Invoice not found');
+    return { invoice: { ...i, seller: demo.user.username }, payments: demoPayments(i) };
+  }
+  if ((m = path.match(/^\/api\/public\/invoices\/(\w+)$/))) {
+    const i = find(m[1]); if (!i) throw new Error('This invoice does not exist');
+    return { invoice: { ...i, seller: demo.user.username }, network: 'Pi Mainnet', fee: '0.01' };
+  }
+  throw new Error('Not available in the sample shop');
 }
 
 // ---------------------------------------------------------------- Pi SDK
@@ -83,6 +143,7 @@ async function signIn() {
 }
 
 function payWithPi(invoice) {
+  if (state.demo) return sleep(1400).then(() => ({ txid: 'demo4f9c2a7e1b05d38c6a2f', invoice }));
   return new Promise((resolve, reject) => {
     window.Pi.createPayment(
       {
@@ -112,18 +173,36 @@ function payWithPi(invoice) {
 
 // ---------------------------------------------------------------- routing
 
-function go(path) {
-  history.pushState({}, '', path);
-  render();
+// App paths look like /new, /invoice/<id>, /i/<id>. The sample shop adds /demo in front.
+// In the preview, #home is "/" and other paths use "-" for "/" (#demo-new is /demo/new).
+const currentPath = () => {
+  if (!PREVIEW) return location.pathname;
+  const h = location.hash.slice(1) || 'home';
+  return h === 'home' ? '/' : '/' + h.replace(/-/g, '/');
+};
+const href = (p) => {
+  const full = state.demo ? `/demo${p === '/' ? '' : p}` : p;
+  if (!PREVIEW) return full;
+  return full === '/' ? '#home' : `#${full.slice(1).replace(/\//g, '-')}`;
+};
+function go(p) {
+  const target = href(p);
+  if (PREVIEW) location.hash = target; else { history.pushState({}, '', target); render(); }
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
-  if (a && a.origin === location.origin) { e.preventDefault(); go(a.pathname); }
+  if (!a || PREVIEW) return;
+  if (a.origin === location.origin) { e.preventDefault(); history.pushState({}, '', a.pathname); render(); }
 });
-window.addEventListener('popstate', render);
+window.addEventListener(PREVIEW ? 'hashchange' : 'popstate', render);
 
 async function render() {
-  const path = location.pathname;
+  let path = currentPath();
+  state.demo = path === '/demo' || path.startsWith('/demo/');
+  if (state.demo) { path = path.slice(5) || '/'; state.user = demo.user; }
+  else if (state.user?.uid === 'demo') state.user = null;
+  renderWho();
+  window.scrollTo(0, 0);
   let m;
   try {
     if ((m = path.match(/^\/i\/([A-Za-z0-9]+)$/))) return await renderPay(m[1]);
@@ -131,18 +210,17 @@ async function render() {
     if (path === '/new') return renderNew();
     return await renderHome();
   } catch (e) {
-    $app.innerHTML = `<section class="card"><h2>Something went wrong</h2><p>${esc(e.message)}</p><a class="btn" href="/" data-link>Back to start</a></section>`;
+    $app.innerHTML = `<section class="card view"><h2>Something went wrong</h2><p class="hint">${esc(e.message)}</p><a class="btn" href="${href('/')}" data-link>Back to start</a></section>`;
   }
 }
 
 function renderWho() {
-  $who.innerHTML = state.user ? `<span class="chip">@${esc(state.user.username)}</span>` : '';
+  $who.innerHTML = state.user ? `<span class="chip"><span class="avatar">${esc(state.user.username.slice(0, 1))}</span>@${esc(state.user.username)}</span>` : '';
 }
 
 // ---------------------------------------------------------------- small UI helpers
 
-// "12.5" -> big display number with a smaller "Pi" unit
-const money = (a) => `<span class="money">${Number(a).toLocaleString('en-US', { maximumFractionDigits: 7 })}<span class="unit">Pi</span></span>`;
+const money = (a, cls = '') => `<span class="money ${cls}">${num(a)}<span class="unit">Pi</span></span>`;
 
 // Busy state that keeps the button at full strength and its width steady.
 function setBusy(btn, label) {
@@ -158,12 +236,48 @@ function clearBusy(btn) {
   btn.style.minWidth = '';
 }
 
+// Count a number up from 0, for the dashboard totals.
+function countUp(el, to, ms = 900) {
+  const target = Number(to) || 0;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || target === 0) return;
+  const t0 = performance.now();
+  const unit = el.querySelector('.unit')?.outerHTML || '';
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms);
+    const v = target * (1 - Math.pow(1 - k, 3));
+    el.innerHTML = `${num(k < 1 ? v.toFixed(2) : target)}${unit}`;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 const skeleton = {
   list: () => `<div class="view"><div class="skel skel-stats"></div><div class="skel skel-row" style="height:58px"></div>${'<div class="skel skel-row"></div>'.repeat(3)}</div>`,
   ticket: () => `<div class="view"><div class="skel skel-ticket"></div><div class="skel skel-row"></div></div>`,
 };
 
-const TICK = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 21 l7 7 l14 -15" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON = {
+  tick: '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 21 l7 7 l14 -15" fill="none" stroke="#03201C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
+  loop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+};
+
+function qrSvg(text) {
+  // High error correction so the Circulus mark can sit in the middle.
+  const qr = qrcode(0, 'H');
+  qr.addData(text);
+  qr.make();
+  return qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true }).replace(/fill="black"/g, 'fill="#05080E"').replace(/fill="white"/g, 'fill="#F2EEE6"');
+}
+const qrBlock = (url, cls = '') => `<div class="qr ${cls}" aria-label="QR code for the payment link">${qrSvg(url)}<img class="mark" src="/assets/logo.svg" alt="" /></div>`;
+
+const demoBar = () => (state.demo ? `<div class="demo-bar"><span>Sample shop. Nothing here is real.</span><a href="${PREVIEW ? '#home' : '/'}" ${PREVIEW ? '' : 'data-link'}>Leave</a></div>` : '');
 
 // ---------------------------------------------------------------- views
 
@@ -172,22 +286,40 @@ async function renderHome() {
     $app.innerHTML = `
       <div class="view">
         <section class="hero">
-          <span class="eyebrow">For small sellers</span>
-          <h1>Get paid in Pi with a <span class="hl">link</span> or a <span class="hl">QR&nbsp;code</span>.</h1>
+          <h1>Get paid in Pi with a <em>link</em> or a <em>QR&nbsp;code</em>.</h1>
           <p class="lead">Make an invoice in seconds. Your buyer taps the link or scans the code, pays in the Pi Browser, and the Pi lands in your wallet.</p>
-          <button id="signin" class="btn primary big block">Sign in with Pi to start selling</button>
-          ${inPiBrowser() ? '' : '<p class="hint center">Sign-in and payments work inside the Pi Browser. You can look around here first.</p>'}
         </section>
-        <div class="ticket-demo" aria-hidden="true">
-          <div class="t"><small>Fresh sourdough loaf</small><div>${money('3.5')}</div></div>
-          <div class="t"><small>Haircut · @mario_sells</small><div>${money('10')}</div><span class="paid">PAID</span><span class="dots"><i></i><i></i><i></i></span></div>
+        <div class="showcase" aria-hidden="true">
+          <div class="glow"></div>
+          <div class="float">
+            <div class="ticket mini">
+              <div class="top">
+                <p class="from"><span class="avatar">s</span><span><b>@sunrise_bakes</b></span></p>
+                <h2>Sourdough loaf, large</h2>
+                ${money('3.5', 'big')}
+              </div>
+              <div class="perf"></div>
+              <div class="bottom"><span class="fine">Scan to pay<br/>in the Pi Browser</span>${qrBlock('https://circulus-invoice.mariussextus.workers.dev/demo/i/Dm7SourDgh')}</div>
+              <span class="stamp">PAID</span>
+            </div>
+          </div>
         </div>
-        <section class="steps">
-          <div class="step"><span>1</span><div><h3>Create</h3><p>Enter what it is for and the amount in Pi.</p></div></div>
-          <div class="step"><span>2</span><div><h3>Share</h3><p>Send the link in a chat, or show the QR code at your stall.</p></div></div>
-          <div class="step"><span>3</span><div><h3>Get paid</h3><p>The buyer pays in Pi. You see it paid, and the Pi is sent on to your wallet.</p></div></div>
+        <div>
+          <button id="signin" class="btn primary big block">Sign in with Pi to start selling</button>
+          <a class="btn block" href="${PREVIEW ? '#demo' : '/demo'}" ${PREVIEW ? '' : 'data-link'}>Try the sample shop first</a>
+          ${inPiBrowser() ? '' : '<p class="hint center">Sign-in and payments work inside the Pi Browser.</p>'}
+        </div>
+        <section class="trust">
+          <div>${ICON.key}Pi sign-in only</div>
+          <div>${ICON.send}Paid out to your wallet</div>
+          <div>${ICON.shield}No email or phone asked</div>
         </section>
-        <section class="card soft">
+        <section class="steps">
+          <div class="step"><span>1</span><div><h3>Create</h3><p>Name it and set the amount in Pi.</p></div></div>
+          <div class="step"><span>2</span><div><h3>Share</h3><p>Send the link in a chat, or show the QR at your counter.</p></div></div>
+          <div class="step"><span>3</span><div><h3>Get paid</h3><p>The buyer pays in Pi and you see it paid right away.</p></div></div>
+        </section>
+        <section class="card quote">
           <h3>Made for small sellers</h3>
           <p>Barbers, tutors, bakers, market stalls and freelancers. One-time invoices for a single job, or a reusable link for something you sell every day.</p>
         </section>
@@ -203,97 +335,106 @@ async function renderHome() {
   $app.innerHTML = skeleton.list();
   const data = await api('/api/invoices', { auth: true });
   const rows = data.invoices.map((inv) => `
-    <a class="row" href="/invoice/${inv.id}" data-link>
+    <a class="row" href="${href(`/invoice/${inv.id}`)}" data-link>
+      <span class="ico">${inv.kind === 'link' ? ICON.loop : ICON.receipt}</span>
       <div>
         <div class="row-title">${esc(inv.title)}</div>
         <div class="row-sub">${inv.kind === 'link' ? `Reusable link · paid ${inv.paidCount}×` : fmtDate(inv.createdAt)}</div>
       </div>
       <div class="row-right">
         ${money(inv.amount)}
-        <span class="status s-${inv.status}">${inv.status}</span>
+        <span class="status s-${esc(inv.status)}">${esc(inv.status)}</span>
       </div>
     </a>`).join('');
   $app.innerHTML = `
     <div class="view">
-      <div class="hello"><h1>Your sales</h1></div>
-      <section class="stats">
-        <div class="main"><small>Received</small>${money(data.totals.gross)}</div>
-        <div><small>Sent to your wallet</small>${money(data.totals.paidOut)}</div>
-        <div><small>Payments</small><span class="count">${data.totals.payments}</span></div>
+      ${demoBar()}
+      <div class="hello"><h1>Your <em>sales</em></h1><span>@${esc(data.user?.username || state.user.username)}</span></div>
+      <section class="balance">
+        <small>Received</small>
+        <span class="money" id="gross">${num(data.totals.gross)}<span class="unit">Pi</span></span>
+        <div class="split">
+          <div><small>Sent to your wallet</small><b>${num(data.totals.paidOut)}<span class="unit">Pi</span></b></div>
+          <div><small>Payments</small><b>${data.totals.payments}</b></div>
+        </div>
       </section>
-      <a class="btn primary big block" href="/new" data-link>+ New invoice</a>
+      <a class="btn primary big block" href="${href('/new')}" data-link>${ICON.plus}New invoice</a>
       <section class="list">
         <h2>Invoices</h2>
         ${rows || '<p class="empty">No invoices yet.<br/>Make your first one above.</p>'}
       </section>
     </div>`;
+  countUp(document.getElementById('gross'), data.totals.gross);
 }
 
 function renderNew() {
   if (!state.user) return go('/');
   $app.innerHTML = `
-    <section class="card view">
-      <h2>New invoice</h2>
-      <form id="f" class="form" autocomplete="off">
-        <label>What is it for?
-          <input name="title" maxlength="80" required placeholder="Haircut, Order #12, Math tutoring…" />
-        </label>
-        <label>Amount
-          <span class="amount-field">
-            <input name="amount" inputmode="decimal" required placeholder="0" pattern="^\\d+(\\.\\d{1,7})?$" />
-            <span class="suffix">Pi</span>
-          </span>
-        </label>
-        <label>Note for the buyer <span class="fine">(optional)</span>
-          <textarea name="note" maxlength="280" rows="2" placeholder="Thanks for your order!"></textarea>
-        </label>
-        <fieldset class="seg">
-          <label><input type="radio" name="kind" value="invoice" checked /> <span>One-time invoice</span></label>
-          <label><input type="radio" name="kind" value="link" /> <span>Reusable link</span></label>
-        </fieldset>
-        <div class="feehint" id="feehint"></div>
-        <button class="btn primary big block">Create invoice</button>
-      </form>
-    </section>`;
+    <div class="view">
+      ${demoBar()}
+      <section class="card">
+        <h2>New <em>invoice</em></h2>
+        <form id="f" class="form" autocomplete="off">
+          <div class="amount-wrap">
+            <label for="amount">Amount</label>
+            <div class="amount-field">
+              <input id="amount" name="amount" inputmode="decimal" required placeholder="0" pattern="^\\d+(\\.\\d{1,7})?$" />
+              <span class="suffix">Pi</span>
+            </div>
+            <div class="chips" id="chips">${['1', '3.14', '5', '10', '25'].map((v) => `<button type="button" data-v="${v}">${v}</button>`).join('')}</div>
+          </div>
+          <label>What is it for?
+            <input id="title" name="title" maxlength="80" required placeholder="Haircut, Order #12, Math tutoring…" />
+          </label>
+          <label>Note for the buyer <span class="fine">(optional)</span>
+            <textarea id="note" name="note" maxlength="280" rows="2" placeholder="Thanks for your order!"></textarea>
+          </label>
+          <fieldset class="seg">
+            <label><input type="radio" name="kind" value="invoice" checked /> <span>One-time invoice</span></label>
+            <label><input type="radio" name="kind" value="link" /> <span>Reusable link</span></label>
+          </fieldset>
+          <div class="feehint" id="feehint"></div>
+          <button class="btn primary big block">Create invoice</button>
+        </form>
+      </section>
+    </div>`;
   const f = document.getElementById('f');
+  const fe = f.elements;
   const hint = document.getElementById('feehint');
+  const chips = document.getElementById('chips');
   const pct = state.config?.feePercent ?? 1;
   const min = state.config?.minFee ?? 0.01;
   const updateHint = () => {
-    const a = Number(f.amount.value);
+    const a = Number(fe.amount.value);
+    for (const c of chips.children) c.classList.toggle('on', c.dataset.v === fe.amount.value);
     if (!a) { hint.innerHTML = `<span>Circulus keeps ${pct}% (at least ${min} Pi) to cover the payout to you.</span>`; return; }
     const fee = Math.min(a, Math.max(Number(min), a * Number(pct) / 100));
     hint.innerHTML = `<span>You receive after the ${pct}% fee</span><b>${fmtPi((a - fee).toFixed(7))}</b>`;
   };
-  f.amount.oninput = updateHint; updateHint();
+  chips.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; fe.amount.value = b.dataset.v; updateHint(); fe.title.focus(); };
+  fe.amount.oninput = updateHint; updateHint();
   f.onsubmit = async (e) => {
     e.preventDefault();
-    const btn = f.querySelector('button');
+    const btn = f.querySelector('button.primary');
     setBusy(btn, 'Creating…');
     try {
       const { invoice } = await api('/api/invoices', {
         method: 'POST', auth: true,
-        body: { title: f.title.value, amount: f.amount.value.trim(), note: f.note.value, kind: f.kind.value },
+        body: { title: fe.title.value, amount: fe.amount.value.trim(), note: fe.note.value, kind: fe.kind.value },
       });
       go(`/invoice/${invoice.id}`);
     } catch (err) { toast(err.message, 'error'); clearBusy(btn); }
   };
 }
 
-function qrSvg(text) {
-  const qr = qrcode(0, 'M');
-  qr.addData(text);
-  qr.make();
-  return qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
-}
-
 async function renderSellerInvoice(id) {
   if (!state.user) return go('/');
   $app.innerHTML = skeleton.ticket();
   const { invoice, payments } = await api(`/api/invoices/${id}`, { auth: true });
-  const url = invoiceUrl(invoice.id);
+  const url = state.demo ? `${location.origin}/demo/i/${invoice.id}` : invoiceUrl(invoice.id);
   const payRows = payments.map((p) => `
     <div class="row">
+      <span class="avatar lg">${esc((p.buyer_username || 'b').slice(0, 1))}</span>
       <div>
         <div class="row-title">${p.buyer_username ? '@' + esc(p.buyer_username) : 'Buyer'}</div>
         <div class="row-sub">${p.completed_at ? fmtDate(p.completed_at) : esc(p.status)}${p.payout_status ? ' · payout ' + esc(p.payout_status) : ''}</div>
@@ -302,23 +443,24 @@ async function renderSellerInvoice(id) {
     </div>`).join('');
   $app.innerHTML = `
     <div class="view">
+      ${demoBar()}
       <section class="ticket">
         <div class="top">
           <div class="inv-head">
-            <span class="status s-${invoice.status}">${invoice.status}</span>
+            <span class="status s-${esc(invoice.status)}">${esc(invoice.status)}</span>
             <span class="kind">${invoice.kind === 'link' ? 'Reusable link' : 'One-time invoice'}</span>
           </div>
           <h2>${esc(invoice.title)}</h2>
-          <span class="money big">${Number(invoice.amount).toLocaleString('en-US', { maximumFractionDigits: 7 })}<span class="unit">Pi</span></span>
+          ${money(invoice.amount, 'big')}
           ${invoice.note ? `<p class="note">${esc(invoice.note)}</p>` : ''}
         </div>
         ${invoice.status === 'open' ? `
         <div class="perf"></div>
         <div class="bottom">
-          <div class="qr" aria-label="QR code for the payment link">${qrSvg(url)}</div>
+          ${qrBlock(url)}
           <p class="hint center">Buyers scan this with the Pi Browser, or open the link.</p>
-          <div class="linkbox"><input readonly value="${esc(url)}" id="lnk" /><button class="btn" id="copy">Copy</button></div>
-          <button class="btn primary big block" id="share">Share link</button>
+          <div class="linkbox"><input readonly value="${esc(url)}" id="lnk" aria-label="Payment link" /><button class="btn sm" id="copy">Copy</button></div>
+          <button class="btn primary big block" id="share">${ICON.share}Share link</button>
           <button class="btn ghost block" id="cancel">Cancel invoice</button>
         </div>` : ''}
       </section>
@@ -326,26 +468,26 @@ async function renderSellerInvoice(id) {
         <h2>Payments</h2>
         ${payRows || '<p class="empty">No payments yet.</p>'}
       </section>
-      <a class="btn ghost block" href="/" data-link>← Back to your sales</a>
+      <a class="btn ghost block" href="${href('/')}" data-link>← Back to your sales</a>
     </div>`;
 
   const copy = document.getElementById('copy');
   if (copy) copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied ✓'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); }
+    try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied ✓'; setTimeout(() => { copy.textContent = 'Copy'; }, 1400); }
     catch { document.getElementById('lnk').select(); toast('Press and hold to copy the link'); }
   };
   const share = document.getElementById('share');
   if (share) share.onclick = async () => {
     const text = `Pay ${fmtPi(invoice.amount)} for ${invoice.title}: ${url}`;
     try {
-      if (window.Pi?.openShareDialog) { await initPi(); window.Pi.openShareDialog('Circulus Invoice', text); }
+      if (!state.demo && window.Pi?.openShareDialog && inPiBrowser()) { await initPi(); window.Pi.openShareDialog('Circulus Invoice', text); }
       else if (navigator.share) await navigator.share({ title: 'Circulus Invoice', text, url });
       else { await navigator.clipboard.writeText(text); toast('Link copied'); }
     } catch { /* closed share sheet */ }
   };
   const cancel = document.getElementById('cancel');
   if (cancel) cancel.onclick = async () => {
-    if (!confirm('Cancel this invoice? Buyers will no longer be able to pay it.')) return;
+    if (!PREVIEW && !confirm('Cancel this invoice? Buyers will no longer be able to pay it.')) return;
     setBusy(cancel, 'Cancelling…');
     try { await api(`/api/invoices/${id}/cancel`, { method: 'POST', auth: true }); toast('Invoice cancelled'); render(); }
     catch (e) { toast(e.message, 'error'); clearBusy(cancel); }
@@ -356,23 +498,24 @@ async function renderPay(id) {
   $app.innerHTML = skeleton.ticket();
   const { invoice, network } = await api(`/api/public/invoices/${id}`);
   const open = invoice.status === 'open';
-  const payLabel = `Pay ${fmtPi(invoice.amount)}`;
+  const showCopy = !state.demo && !inPiBrowser();
   $app.innerHTML = `
     <div class="view">
+      ${demoBar()}
       <section class="ticket">
         <div class="top">
-          <p class="from">Payment request from <b>@${esc(invoice.seller)}</b></p>
+          <p class="from"><span class="avatar lg">${esc(invoice.seller.slice(0, 1))}</span><span>Payment request from<br/><b>@${esc(invoice.seller)}</b></span></p>
           <h2>${esc(invoice.title)}</h2>
-          <span class="money big">${Number(invoice.amount).toLocaleString('en-US', { maximumFractionDigits: 7 })}<span class="unit">Pi</span></span>
+          ${money(invoice.amount, 'big')}
           ${invoice.note ? `<p class="note">${esc(invoice.note)}</p>` : ''}
         </div>
         <div class="perf"></div>
         <div class="bottom" id="paybox">
         ${open
-          ? `<button id="pay" class="btn primary big block">${payLabel}</button>
-             <p class="hint center">You'll confirm the payment in your Pi Wallet.${network === 'Pi Testnet' ? ' This is a test invoice using Test-Pi.' : ''}</p>
-             ${inPiBrowser() ? '' : `<div class="notice">Paying works in the <b>Pi Browser</b>. If you're in another browser, copy this link and open it there.</div>
-             <div class="linkbox"><input readonly value="${esc(location.href)}" id="lnk" /><button class="btn" id="copy">Copy</button></div>`}`
+          ? `<button id="pay" class="btn primary big block">Pay ${fmtPi(invoice.amount)}</button>
+             <p class="secure">${ICON.lock}You confirm it in your own Pi Wallet${network === 'Pi Testnet' ? ' · Test-Pi' : ''}</p>
+             ${showCopy ? `<div class="notice">Paying works in the <b>Pi Browser</b>. If you're in another browser, copy this link and open it there.</div>
+             <div class="linkbox"><input readonly value="${esc(location.href)}" id="lnk" aria-label="This page's link" /><button class="btn sm" id="copy">Copy</button></div>` : ''}`
           : `<div class="notice center">${invoice.status === 'paid' ? 'This invoice has been paid. Thank you!' : 'This invoice was cancelled by the seller.'}</div>`}
         </div>
       </section>
@@ -381,21 +524,21 @@ async function renderPay(id) {
 
   const copy = document.getElementById('copy');
   if (copy) copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(location.href); copy.textContent = 'Copied ✓'; setTimeout(() => { copy.textContent = 'Copy'; }, 1200); }
+    try { await navigator.clipboard.writeText(location.href); copy.textContent = 'Copied ✓'; setTimeout(() => { copy.textContent = 'Copy'; }, 1400); }
     catch { document.getElementById('lnk').select(); }
   };
   const pay = document.getElementById('pay');
   if (pay) pay.onclick = async () => {
-    setBusy(pay, 'Opening Pi Wallet…');
+    setBusy(pay, state.demo ? 'Paying…' : 'Opening Pi Wallet…');
     try {
-      await signIn();
+      if (!state.demo) await signIn();
       const result = await payWithPi(invoice);
       document.getElementById('paybox').innerHTML = `
         <div class="success">
-          <div class="tick">${TICK}</div>
+          <div class="tick">${ICON.tick}</div>
           <h3>Paid</h3>
           <p>You paid ${fmtPi(invoice.amount)} to @${esc(invoice.seller)}.</p>
-          <p class="fine">Transaction ${esc(result.txid.slice(0, 10))}…${esc(result.txid.slice(-6))}</p>
+          <p class="fine mono">tx ${esc(result.txid.slice(0, 10))}…${esc(result.txid.slice(-6))}</p>
         </div>`;
     } catch (e) {
       clearBusy(pay);
@@ -407,9 +550,9 @@ async function renderPay(id) {
 // ---------------------------------------------------------------- start
 
 (async function start() {
-  try { state.config = await api('/api/config'); } catch { state.config = { sandbox: false, feePercent: '1', minFee: '0.01' }; }
+  try { state.config = await (PREVIEW ? demoApi('/api/config', {}) : api('/api/config')); } catch { state.config = { sandbox: false, feePercent: '1', minFee: '0.01' }; }
   // Only start the Pi SDK early inside the Pi Browser. On PiNet (a normal
   // browser) visitors can view invoices without signing in.
-  if (inPiBrowser()) initPi().catch(() => {});
+  if (inPiBrowser() && !PREVIEW) initPi().catch(() => {});
   render();
 })();
