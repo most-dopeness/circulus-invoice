@@ -37,10 +37,28 @@ function cleanText(s, max) {
     .slice(0, max);
 }
 
+// Structured JSON logs, searchable in Workers Logs.
+const logError = (message, fields = {}) => console.error(JSON.stringify({ message, ...fields }));
+
+const MAX_BODY = 16_384;
 async function readJson(request) {
-  const len = Number(request.headers.get('content-length') || 0);
-  if (len > 16_384) throw new HttpError(413, 'Request too large');
-  try { return await request.json(); } catch { throw new HttpError(400, 'Invalid JSON'); }
+  if (Number(request.headers.get('content-length') || 0) > MAX_BODY) throw new HttpError(413, 'Request too large');
+  // Read at most MAX_BODY bytes, even when the client sends no length.
+  let text = '';
+  if (request.body) {
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY) { await reader.cancel(); throw new HttpError(413, 'Request too large'); }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  }
+  try { return JSON.parse(text); } catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
 let schemaReady = false;
@@ -247,7 +265,7 @@ async function finishPayment(env, paymentId, txid, ctx) {
   ).bind(Number(amountUnits), inv.id).run();
 
   if (payout > 0n) {
-    const job = payoutSeller(env, paymentId).catch((e) => console.error('payout failed', paymentId, e.message));
+    const job = payoutSeller(env, paymentId).catch((e) => logError('payout failed', { paymentId, error: e.message }));
     if (ctx) ctx.waitUntil(job); else await job;
   }
   return { invoice: { ...inv, status: inv.kind === 'invoice' ? 'paid' : inv.status } };
@@ -356,7 +374,7 @@ async function retryPayouts(env) {
       }
     }
   } catch (e) {
-    console.error('incomplete server payments check failed', e.message);
+    logError('incomplete server payments check failed', { error: e.message });
   }
   const { results } = await env.DB.prepare(
     `SELECT payment_id FROM payments
@@ -366,7 +384,7 @@ async function retryPayouts(env) {
   ).bind(now() - 60_000, now() - PAYOUT_LOCK_MS).all();
   for (const r of results) {
     // One at a time: the app wallet's sequence number must go up in order.
-    await payoutSeller(env, r.payment_id).catch((e) => console.error('retry payout failed', r.payment_id, e.message));
+    await payoutSeller(env, r.payment_id).catch((e) => logError('retry payout failed', { paymentId: r.payment_id, error: e.message }));
   }
 }
 
@@ -415,10 +433,10 @@ export default {
     } catch (e) {
       if (e instanceof HttpError) return fail(e.status, e.message);
       if (e instanceof pi.PiApiError) {
-        console.error(e.message, JSON.stringify(e.body));
+        logError('Pi API error', { error: e.message, status: e.status, path: new URL(request.url).pathname, body: e.body });
         return fail(502, 'Pi Network did not accept the request. Please try again.');
       }
-      console.error(e);
+      logError('unhandled error', { error: e instanceof Error ? e.message : String(e), stack: e instanceof Error ? e.stack : undefined, path: new URL(request.url).pathname });
       return fail(500, 'Something went wrong. Please try again.');
     }
   },

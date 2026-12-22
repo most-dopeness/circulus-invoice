@@ -26,12 +26,14 @@ const inPiBrowser = () => /PiBrowser/i.test(navigator.userAgent);
 const invoiceUrl = (id) => `${location.origin}/i/${id}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Info toasts hide after 4 seconds. Errors stay until tapped, so they are never missed.
 function toast(msg, kind = 'info') {
   $toast.textContent = msg;
   $toast.className = `toast ${kind}`;
+  $toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   $toast.hidden = false;
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => { $toast.hidden = true; }, 4000);
+  if (kind !== 'error') toast.t = setTimeout(() => { $toast.hidden = true; }, 4000);
 }
 
 async function api(path, { method = 'GET', body, auth = false } = {}) {
@@ -108,6 +110,7 @@ function initPi() {
   if (!state.piReady) {
     state.piReady = (async () => {
       if (!window.Pi) throw new Error('The Pi SDK did not load');
+      await state.configReady; // sandbox flag comes from the server's config
       await window.Pi.init({ version: '2.0', sandbox: !!state.config?.sandbox });
     })();
   }
@@ -220,6 +223,7 @@ function renderWho() {
 
 // ---------------------------------------------------------------- small UI helpers
 
+const statusLabel = (st) => ({ open: 'Open', paid: 'Paid', cancelled: 'Cancelled' }[st] || esc(st));
 const money = (a, cls = '') => `<span class="money ${cls}">${num(a)}<span class="unit">Pi</span></span>`;
 
 // Busy state that keeps the button at full strength and its width steady.
@@ -286,7 +290,7 @@ async function renderHome() {
     $app.innerHTML = `
       <div class="view">
         <section class="hero">
-          <h1>Get paid in Pi with a <em>link</em> or a <em>QR&nbsp;code</em>.</h1>
+          <h1>Get paid in Pi with a link or a QR&nbsp;code.</h1>
           <p class="lead">Make an invoice in seconds. Your buyer taps the link or scans the code, pays in the Pi Browser, and the Pi lands in your wallet.</p>
         </section>
         <div class="showcase" aria-hidden="true">
@@ -339,17 +343,17 @@ async function renderHome() {
       <span class="ico">${inv.kind === 'link' ? ICON.loop : ICON.receipt}</span>
       <div>
         <div class="row-title">${esc(inv.title)}</div>
-        <div class="row-sub">${inv.kind === 'link' ? `Reusable link · paid ${inv.paidCount}×` : fmtDate(inv.createdAt)}</div>
+        <div class="row-sub">${inv.kind === 'link' ? `Reusable link, paid ${inv.paidCount} ${inv.paidCount === 1 ? 'time' : 'times'}` : fmtDate(inv.createdAt)}</div>
       </div>
       <div class="row-right">
         ${money(inv.amount)}
-        <span class="status s-${esc(inv.status)}">${esc(inv.status)}</span>
+        <span class="status s-${esc(inv.status)}">${statusLabel(inv.status)}</span>
       </div>
     </a>`).join('');
   $app.innerHTML = `
     <div class="view">
       ${demoBar()}
-      <div class="hello"><h1>Your <em>sales</em></h1><span>@${esc(data.user?.username || state.user.username)}</span></div>
+      <div class="hello"><h1>Your sales</h1><span>@${esc(data.user?.username || state.user.username)}</span></div>
       <section class="balance">
         <small>Received</small>
         <span class="money" id="gross">${num(data.totals.gross)}<span class="unit">Pi</span></span>
@@ -373,7 +377,7 @@ function renderNew() {
     <div class="view">
       ${demoBar()}
       <section class="card">
-        <h2>New <em>invoice</em></h2>
+        <h2>New invoice</h2>
         <form id="f" class="form" autocomplete="off">
           <div class="amount-wrap">
             <label for="amount">Amount</label>
@@ -437,7 +441,7 @@ async function renderSellerInvoice(id) {
       <span class="avatar lg">${esc((p.buyer_username || 'b').slice(0, 1))}</span>
       <div>
         <div class="row-title">${p.buyer_username ? '@' + esc(p.buyer_username) : 'Buyer'}</div>
-        <div class="row-sub">${p.completed_at ? fmtDate(p.completed_at) : esc(p.status)}${p.payout_status ? ' · payout ' + esc(p.payout_status) : ''}</div>
+        <div class="row-sub">${p.completed_at ? fmtDate(p.completed_at) : esc(p.status)}${p.payout_status ? `, payout ${esc(p.payout_status)}` : ''}</div>
       </div>
       <div class="row-right">${money(p.amount)}</div>
     </div>`).join('');
@@ -447,7 +451,7 @@ async function renderSellerInvoice(id) {
       <section class="ticket">
         <div class="top">
           <div class="inv-head">
-            <span class="status s-${esc(invoice.status)}">${esc(invoice.status)}</span>
+            <span class="status s-${esc(invoice.status)}">${statusLabel(invoice.status)}</span>
             <span class="kind">${invoice.kind === 'link' ? 'Reusable link' : 'One-time invoice'}</span>
           </div>
           <h2>${esc(invoice.title)}</h2>
@@ -513,7 +517,7 @@ async function renderPay(id) {
         <div class="bottom" id="paybox">
         ${open
           ? `<button id="pay" class="btn primary big block">Pay ${fmtPi(invoice.amount)}</button>
-             <p class="secure">${ICON.lock}You confirm it in your own Pi Wallet${network === 'Pi Testnet' ? ' · Test-Pi' : ''}</p>
+             <p class="secure">${ICON.lock}You confirm it in your own Pi Wallet${network === 'Pi Testnet' ? ', using Test-Pi' : ''}</p>
              ${showCopy ? `<div class="notice">Paying works in the <b>Pi Browser</b>. If you're in another browser, copy this link and open it there.</div>
              <div class="linkbox"><input readonly value="${esc(location.href)}" id="lnk" aria-label="This page's link" /><button class="btn sm" id="copy">Copy</button></div>` : ''}`
           : `<div class="notice center">${invoice.status === 'paid' ? 'This invoice has been paid. Thank you!' : 'This invoice was cancelled by the seller.'}</div>`}
@@ -549,10 +553,15 @@ async function renderPay(id) {
 
 // ---------------------------------------------------------------- start
 
-(async function start() {
-  try { state.config = await (PREVIEW ? demoApi('/api/config', {}) : api('/api/config')); } catch { state.config = { sandbox: false, feePercent: '1', minFee: '0.01' }; }
+(function start() {
+  // Draw the first screen straight away; the server's config loads alongside it.
+  state.configReady = (PREVIEW ? demoApi('/api/config', {}) : api('/api/config'))
+    .then((c) => { state.config = c; })
+    .catch(() => { state.config = { sandbox: false, feePercent: '1', minFee: '0.01' }; });
   // Only start the Pi SDK early inside the Pi Browser. On PiNet (a normal
   // browser) visitors can view invoices without signing in.
   if (inPiBrowser() && !PREVIEW) initPi().catch(() => {});
-  render();
+  // Screens animate in on later navigations only, never on the first paint.
+  render().finally(() => requestAnimationFrame(() => document.documentElement.classList.add('navigated')));
+  $toast.onclick = () => { if ($toast.classList.contains('error')) $toast.hidden = true; };
 })();

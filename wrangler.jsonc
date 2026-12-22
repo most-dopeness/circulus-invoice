@@ -19,6 +19,12 @@
       "database_name": "circulus-invoice"
     }
   ],
+  // Workers Logs and Traces, so failed payouts can be found in the dashboard.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.1 }
+  },
   "triggers": {
     // Every 10 minutes, retry any seller payouts that failed.
     "crons": ["*/10 * * * *"]

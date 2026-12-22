@@ -13,9 +13,12 @@
   <meta property="og:image" content="/assets/og.png" />
   <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="modulepreload" href="/app.js" />
+  <link rel="modulepreload" href="/vendor/qrcode.mjs" />
   <link rel="stylesheet" href="/styles.css" />
-  <!-- Pi SDK: required for Pi sign-in and Pi payments -->
-  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <!-- Pi SDK: required for Pi sign-in and Pi payments. Deferred so it does not block the first paint; it still runs before app.js. -->
+  <script src="https://sdk.minepi.com/pi-sdk.js" defer></script>
 </head>
 <body>
   <div class="aurora" aria-hidden="true"><i></i></div>
