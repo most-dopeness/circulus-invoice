@@ -1,0 +1,10 @@
+{
+  // The Testnet copy of Circulus Invoice. Set up once in Cloudflare by importing this
+  // repo again as a NEW project named "circulus-invoice-testnet", with "testnet" as the
+  // path (root directory). Do not rename or change the existing "circulus-invoice" project.
+  "name": "circulus-invoice-testnet",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "services": [{ "binding": "MAIN", "service": "circulus-invoice" }]
+}

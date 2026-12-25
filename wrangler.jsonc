@@ -17,6 +17,11 @@
       "binding": "DB",
       // No database_id: Cloudflare creates the database on the first deploy.
       "database_name": "circulus-invoice"
+    },
+    {
+      // The Testnet app's own data (requests on the -testnet address).
+      "binding": "DB_TESTNET",
+      "database_name": "circulus-invoice-testnet"
     }
   ],
   // Workers Logs and Traces, so failed payouts can be found in the dashboard.
@@ -35,10 +40,16 @@
     // Circulus fee taken from each payment before the seller payout.
     "FEE_PERCENT": "1",
     "MIN_FEE": "0.01",
-    "APP_NAME": "Circulus Invoice"
+    "APP_NAME": "Circulus Invoice",
+    // Domain validation keys from the Pi Developer Portal. They are public by design.
+    // Main address (the Mainnet app):
+    "PI_VALIDATION_KEY": "",
+    // circulus-invoice-testnet address (the Testnet app):
+    "PI_VALIDATION_KEY_TESTNET": ""
   }
   // Secrets (set in the dashboard under Settings > Variables and Secrets, type "Secret"):
-  //   PI_API_KEY          the app's Server API Key from the Pi Developer Portal
-  //   APP_WALLET_SEED     the app wallet's private seed (starts with S), used only to pay sellers
-  //   PI_VALIDATION_KEY   the domain validation key from the Developer Portal
+  //   PI_API_KEY               the main app's Server API Key from the Pi Developer Portal
+  //   APP_WALLET_SEED          the main app wallet's private seed (starts with S), used only to pay sellers
+  //   PI_API_KEY_TESTNET       the Testnet app's API key (used on the -testnet address)
+  //   APP_WALLET_SEED_TESTNET  the Testnet app wallet's private seed
 }

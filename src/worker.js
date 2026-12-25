@@ -61,12 +61,34 @@ async function readJson(request) {
   try { return JSON.parse(text); } catch { throw new HttpError(400, 'Invalid JSON'); }
 }
 
-let schemaReady = false;
+const schemaReady = new Set();
 async function ensureSchema(env) {
-  if (schemaReady) return;
+  const key = env.PI_NETWORK_ROLE || 'main';
+  if (schemaReady.has(key)) return;
   // Creates the tables on first use, so there is no migration step to run by hand.
   await env.DB.batch(SCHEMA_SQL.map((sql) => env.DB.prepare(sql)));
-  schemaReady = true;
+  schemaReady.add(key);
+}
+
+// ---------------------------------------------------------------------------
+// Two Pi apps, one Worker.
+// Pi lets only one portal app verify an address, and a Mainnet app needs a paired
+// Testnet app. So the Testnet app lives at <name>-testnet.<subdomain>.workers.dev,
+// a tiny Worker in testnet/ that hands every request to this one. Requests that
+// arrive on that address get the Testnet keys and a separate Testnet database;
+// the main address keeps its own settings (PI_NETWORK, PI_API_KEY, ...).
+export const isTestnetHost = (hostname) => /^[^.]+-testnet\./.test(hostname);
+export function envFor(hostname, env) {
+  if (!isTestnetHost(hostname)) return env;
+  return {
+    ...env,
+    PI_NETWORK_ROLE: 'testnet',
+    PI_NETWORK: 'testnet',
+    DB: env.DB_TESTNET || env.DB,
+    PI_API_KEY: env.PI_API_KEY_TESTNET,
+    APP_WALLET_SEED: env.APP_WALLET_SEED_TESTNET,
+    PI_VALIDATION_KEY: env.PI_VALIDATION_KEY_TESTNET,
+  };
 }
 
 async function requireUser(request, env) {
@@ -429,7 +451,7 @@ async function route(request, env, ctx) {
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await route(request, env, ctx);
+      return await route(request, envFor(new URL(request.url).hostname, env), ctx);
     } catch (e) {
       if (e instanceof HttpError) return fail(e.status, e.message);
       if (e instanceof pi.PiApiError) {
@@ -442,5 +464,10 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(retryPayouts(env));
+    // The Testnet app's payouts too, once its keys are set.
+    if (env.DB_TESTNET && env.PI_API_KEY_TESTNET) {
+      const t = envFor('x-testnet.workers.dev', env);
+      ctx.waitUntil(ensureSchema(t).then(() => retryPayouts(t)));
+    }
   },
 };

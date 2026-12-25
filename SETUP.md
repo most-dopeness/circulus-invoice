@@ -14,48 +14,46 @@ Claude can create a private repository called `circulus-invoice` in your GitHub 
 4. When it finishes you get an address like `https://circulus-invoice.<your-name>.workers.dev`. That is your app's URL. (It doesn't start with "pi", so it meets Pi's rule.)
 5. The database is created automatically on this first deploy.
 
-## 3. Register a Testnet app in Pi **(Pi Browser)**
+## 3. Register the two apps in Pi **(Pi Browser)**
 
-1. In the Pi Browser open the Developer Portal (`develop.pi`, or the Developer Web Console at developers.minepi.com, where the Hackathon tab is) → **New App**.
-2. Name: `Circulus Invoice`. Network: **Pi Testnet**. Description: copy from `submission/listing.md`.
-3. Make a **Testnet wallet** at `wallet.pi` if you don't have one. Payments fail until it exists.
-4. In the app's checklist:
-   - **App URL:** your workers.dev address.
-   - **Domain verification:** copy the validation key shown. You'll paste it into Cloudflare in step 4.
-   - **API key:** tap to create one and copy it. Keep it private.
-   - **App wallet:** set up the app's wallet in the checklist. When the portal shows the wallet's **private seed** (starts with S), save it somewhere safe; it may only be shown once. It is needed for seller payouts. Never share it with anyone, including in a chat.
+The hackathon counts Mainnet apps, and Pi makes every Mainnet app name a paired Testnet app. Pi also lets only one portal app verify an address, so each app gets its own address:
 
-## 4. Add the secrets in Cloudflare
+- Mainnet app: `https://circulus-invoice.mariussextus.workers.dev`
+- Testnet app: `https://circulus-invoice-testnet.mariussextus.workers.dev` (a tiny second Worker, see step 3b)
 
-Workers & Pages → `circulus-invoice` → **Settings** → **Variables and Secrets** → **Add**, type **Secret**:
+1. In the Pi app, check that your email is verified in your profile. The portal needs it.
+2. In the Pi Browser open `develop.pi` and tap **New App**. Make the Testnet app first:
+   - **App Name:** `Circulus Invoice Testnet`
+   - **Description:** `Get paid in Pi with a link or a QR code. Invoices and payment links for small sellers.`
+   - **App Network:** Pi Testnet
+3. Tap **New App** again for the Mainnet app:
+   - **App Name:** `Circulus Invoice`
+   - **Description:** the same text
+   - **App Network:** Pi Mainnet
+   - **Testnet App:** `Circulus Invoice Testnet`
+4. On each app's page: **Hosting** Self hosted, **Production URL** the address above, **Development URL** empty.
+5. Open **Verify domain** on each app, copy the key in the gray box and send both to Claude, saying which is which. Tap **Verify domain** only after Claude says they are live.
 
-| Name | Value |
-|---|---|
-| `PI_API_KEY` | the API key from step 3 |
-| `APP_WALLET_SEED` | the app wallet private seed (starts with S) |
-| `PI_VALIDATION_KEY` | the domain validation key from step 3 |
+## 3b. The Testnet address in Cloudflare
 
-Save, then go back to the Pi Developer Portal and tap **Verify domain**.
+In Cloudflare: Workers & Pages → **Create** → **Import a repository** → `circulus-invoice`. Name the NEW project `circulus-invoice-testnet` and, under **Advanced settings**, type `testnet` in the **Path** (root directory) box. Deploy, then turn on its workers.dev address. Do not open, rename or change the existing `circulus-invoice` project.
 
-## 5. Test it with Test-Pi **(Pi Browser)**
+## 4. API key and app wallet
 
-1. Open your app URL in the Pi Browser, sign in, make an invoice for 1 Pi.
-2. From a second Pi account (a friend or family member), open the link and pay it.
-3. Check the invoice shows **paid** and the payout shows **sent**. Tell Claude what you see, and send a screenshot of anything that looks wrong.
+1. At the bottom of the app's page, under **API Keys**, create a key and copy it. Keep it private and never paste it into a chat.
+2. In Cloudflare: Workers & Pages → `circulus-invoice` → **Settings** → **Variables and Secrets** → **Add**, type **Secret**. The Mainnet app's key goes in as `PI_API_KEY`; the Testnet app's key as `PI_API_KEY_TESTNET`. Both go on the `circulus-invoice` project, not the testnet one.
+3. App wallet: Mainnet payments into the app need an incoming wallet that the Pi Core Team approves, so apply in the app's checklist as early as you can. Once the app's payout wallet exists, add its private seed (starts with S) as a secret named `APP_WALLET_SEED` (Testnet app wallet: `APP_WALLET_SEED_TESTNET`). Never share a seed, including in a chat or a screenshot. Pi only takes the Mainnet wallet application after the Testnet app has paid out to 5 different wallets.
+4. Tell Claude when the key is in. Claude switches the app to Mainnet (`PI_NETWORK` = `mainnet`) once you say yes.
 
-## 6. Switch to Mainnet
+## 5. Before the first real payment
 
-1. In the Developer Portal make a second app on **Pi Mainnet**, with the same URL.
-2. Repeat step 3 for this app and replace the three secrets in Cloudflare with the Mainnet values.
-3. Change the variable `PI_NETWORK` from `testnet` to `mainnet` (Settings → Variables and Secrets, or ask Claude to change `wrangler.jsonc`).
-4. Make one real payment through the app. The Mainnet checklist needs a completed user-to-app payment.
-5. Keep a few Pi in the app wallet. It pays the small network fee on each seller payout.
+On Mainnet every payment is real Pi, and the app keeps a 1% fee before paying the seller. Decide on that fee with Claude before taking a real payment. Then make one small real payment from a second Pi account: the Mainnet checklist needs one completed payment.
 
 ## Costs
 
 - Cloudflare Workers free plan: 100,000 requests a day, 100,000 database writes a day. Enough for the hackathon. If it's ever outgrown, the paid plan is $5 a month.
 - A custom domain is optional (about $10 a year); workers.dev is fine for Pi.
-- Pi: the 1% Circulus fee more than covers the 0.01 Pi network fee on each payout.
+- Pi: each seller payout costs a 0.01 Pi network fee, paid from the app wallet, so keep a few Pi in it.
 
 ## If something goes wrong
 

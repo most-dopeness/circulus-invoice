@@ -134,7 +134,8 @@ async function signIn() {
   // Outside the Pi Browser the SDK never answers, so give up after 20 seconds.
   let pending = null;
   const auth = await Promise.race([
-    window.Pi.authenticate(['username', 'payments'], (p) => { pending = p; }),
+    // wallet_address is needed so Circulus can pay sellers (app-to-user payments).
+    window.Pi.authenticate(['username', 'payments', 'wallet_address'], (p) => { pending = p; }),
     new Promise((_, reject) => setTimeout(() => reject(new Error('Sign-in did not finish. Open this page in the Pi Browser and try again.')), 20000)),
   ]);
   state.accessToken = auth.accessToken;
