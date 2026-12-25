@@ -42,8 +42,8 @@
     "MIN_FEE": "0.01",
     "APP_NAME": "Circulus Invoice",
     // Domain validation keys from the Pi Developer Portal. They are public by design.
-    // Main address (the Mainnet app):
-    "PI_VALIDATION_KEY": "",
+    // Main address (the Mainnet app), added Dec 25:
+    "PI_VALIDATION_KEY": "c2b44c8a39e6f9e343bd7ab81f1269f88f98080c4ad7d45d2742a0f288facecc84027475c26a83ff67cbc3b6372355fe5e37e4f7249d454659650880237562a2",
     // circulus-invoice-testnet address (the Testnet app):
     "PI_VALIDATION_KEY_TESTNET": ""
   }
