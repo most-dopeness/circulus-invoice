@@ -44,8 +44,8 @@
     // Domain validation keys from the Pi Developer Portal. They are public by design.
     // Main address (the Mainnet app), added Dec 25:
     "PI_VALIDATION_KEY": "c2b44c8a39e6f9e343bd7ab81f1269f88f98080c4ad7d45d2742a0f288facecc84027475c26a83ff67cbc3b6372355fe5e37e4f7249d454659650880237562a2",
-    // circulus-invoice-testnet address (the Testnet app):
-    "PI_VALIDATION_KEY_TESTNET": ""
+    // circulus-invoice-testnet address (the Testnet app), added Dec 25:
+    "PI_VALIDATION_KEY_TESTNET": "358e64e795565befcaf5271d8947edec0e29458155b384af82ba300d2eb4772f199d4e80460acaa3ac57b5623e484daa9936e851f1e3258fd17e8394e708f8f7"
   }
   // Secrets (set in the dashboard under Settings > Variables and Secrets, type "Secret"):
   //   PI_API_KEY               the main app's Server API Key from the Pi Developer Portal
